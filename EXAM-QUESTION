@@ -1,0 +1,137 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, ConfusionMatrixDisplay
+
+
+# 1. CREATE DATASET
+
+data = {
+    "rainfall": [200, 50, 300, 20, 150, 400, 80, 60, 500, 120, 250, 30, 350, 90, 220],
+    "temperature": [30, 35, 28, 40, 32, 27, 33, 36, 25, 31, 29, 38, 26, 34, 30],
+    "humidity": [80, 40, 85, 30, 70, 90, 60, 50, 95, 75, 82, 35, 88, 55, 78],
+    "river_level": [6, 2, 7, 1, 5, 9, 3, 2, 10, 6, 7, 1, 8, 3, 6],
+    "seismic_activity": [3, 1, 4, 0, 2, 5, 1, 1, 6, 3, 4, 0, 5, 2, 3],
+    "wind_speed": [40, 10, 50, 5, 30, 60, 20, 15, 70, 35, 45, 8, 55, 18, 42],
+    "location": ["Coastal","Inland","Coastal","Mountain","Inland",
+                 "Coastal","Mountain","Inland","Coastal","Inland",
+                 "Coastal","Mountain","Coastal","Inland","Coastal"],
+    "time_pattern": ["Monsoon","Summer","Monsoon","Summer","Monsoon",
+                     "Monsoon","Winter","Summer","Monsoon","Monsoon",
+                     "Monsoon","Summer","Monsoon","Winter","Monsoon"],
+    "disaster": ["yes","no","yes","no","yes","yes","no","no","yes","yes",
+                 "yes","no","yes","no","yes"]
+}
+
+df = pd.DataFrame(data)
+
+
+# 2. ENCODING
+
+le_loc = LabelEncoder()
+le_time = LabelEncoder()
+le_target = LabelEncoder()
+
+df["location_enc"] = le_loc.fit_transform(df["location"])
+df["time_enc"] = le_time.fit_transform(df["time_pattern"])
+df["disaster_enc"] = le_target.fit_transform(df["disaster"])
+
+
+# 3. RANDOM FOREST
+
+X_rf = df[[
+    "rainfall", "temperature", "humidity",
+    "river_level", "seismic_activity", "wind_speed",
+    "location_enc", "time_enc"
+]]
+
+y_rf = df["disaster_enc"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X_rf, y_rf, test_size=0.3, random_state=42
+)
+
+rf = RandomForestClassifier(n_estimators=100, random_state=42)
+rf.fit(X_train, y_train)
+
+y_pred = rf.predict(X_test)
+
+print("\n--- Random Forest Results ---")
+print("Accuracy:", accuracy_score(y_test, y_pred))
+print(classification_report(y_test, y_pred))
+
+
+# 4. CONFUSION MATRIX
+
+cm = confusion_matrix(y_test, y_pred)
+
+print("\n--- Confusion Matrix ---")
+print(cm)
+
+# Plot confusion matrix
+disp = ConfusionMatrixDisplay(confusion_matrix=cm,
+                              display_labels=le_target.classes_)
+disp.plot()
+plt.title("Confusion Matrix - Random Forest")
+plt.show()
+
+
+# 5. K-MEANS (GEO + TIME)
+
+X_kmeans = df[["location_enc", "time_enc"]]
+
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X_kmeans)
+
+kmeans = KMeans(n_clusters=3, random_state=42)
+df["cluster"] = kmeans.fit_predict(X_scaled)
+
+
+# 6. FIXED CLUSTER SUMMARY
+
+cluster_summary = df.groupby("cluster")[["location_enc", "time_enc"]].mean()
+
+cluster_summary["risk_score"] = (
+    cluster_summary["location_enc"] + cluster_summary["time_enc"]
+)
+
+sorted_clusters = cluster_summary["risk_score"].sort_values().index
+
+risk_map = {
+    sorted_clusters[0]: "Low Risk",
+    sorted_clusters[1]: "Medium Risk",
+    sorted_clusters[2]: "High Risk"
+}
+
+df["risk_level"] = df["cluster"].map(risk_map)
+
+print("\n--- K-Means Risk Zones ---")
+print(df[["location", "time_pattern", "cluster", "risk_level"]])
+
+
+# 7. VISUALIZATION
+
+plt.figure()
+
+for c in range(3):
+    subset = df[df["cluster"] == c]
+    plt.scatter(
+        subset["location_enc"],
+        subset["time_enc"],
+        label=f"Cluster {c}"
+    )
+
+centroids = kmeans.cluster_centers_
+plt.scatter(centroids[:, 0], centroids[:, 1], marker='X', s=200, label="Centroids")
+
+plt.xlabel("Location (Encoded)")
+plt.ylabel("Time Pattern (Encoded)")
+plt.title("K-Means Clustering (Geo + Time)")
+plt.legend()
+plt.grid()
+plt.show()
